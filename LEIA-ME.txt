@@ -1,4 +1,4 @@
-DPDORE — Sistema de Gestão Operacional V9.0.4 (ficheiros separados, instalável)
+DPDORE — Sistema de Gestão Operacional V9.1 (ficheiros separados, instalável)
 
 index.html             estrutura da página (HTML semântico; sem estilos nem scripts embutidos)
 css/styles.css         estilos (variáveis :root, modo claro/escuro, mobile-first, estados :hover/:focus/:active/:disabled)
@@ -64,3 +64,17 @@ V9.0.4 — RESTAURO SEM DUPLICADOS
   reaparecem. Não é perda de dados: é a forma de funcionar da fusão.
   CORRIGIDO: numa cópia completa o modo predefinido passa a ser «Substituir» (módulos iguais aos da cópia, sem duplicados),
   e «Fundir» mostra um aviso claro. Para limpar duplicados já criados: restaure de novo a cópia completa em modo «Substituir».
+
+V9.1 — IPv6 (DUPLA PILHA) EM TODO O SISTEMA
+  - Motor de cálculo IPv6 (128 bits) com as mesmas funções do IPv4: rede, 1.º/2.º endereço utilizável, último, nº de
+    endereços, pertença, sobreposição, divisão em sub-blocos, tipo (global, ULA, link-local, documentação) e DNS inverso.
+    Escrita sempre normalizada (RFC 5952). O IPv4 não mudou.
+  - Planeamento (modelos FO e FH): novo painel «IPv6 (dupla pilha)» por planeamento, opcional, com cálculo, sugestões,
+    verificação (prefixo habitual /64, /127 nas ligações, bits de host, pertença, sobreposição no planeamento e com
+    outros planeamentos, IPs duplicados) integrada na «Verificação automática». Entra nas exportações (Excel/CSV/JSON/TXT),
+    no resumo e nas cópias de segurança. Os campos IPv4 só aceitam IPv4 (a mensagem indica o painel IPv6).
+  - Botão «Calculadora IP» (IPv4 e IPv6, com divisão em sub-blocos) e tutorial recolhível («Tutorial: como o IPv6 funciona
+    e como se calcula») no painel e na calculadora.
+  - Routers/OLT (loopback e IP de gestão) aceitam IPv4 ou IPv6.
+  LIMITES: o sistema não configura equipamentos nem valida VRF/protocolos IPv6 nos routers; os planeamentos existentes
+  ficam como estão (IPv6 vazio).

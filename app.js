@@ -1224,7 +1224,7 @@ const Sources = {
   list() {
     return {
       survey: { label: 'Survey', rows: () => DB.surveys },
-      planning: { label: 'Planeamentos (registos)', rows: () => DB.planning.map(PlanImpl.exportRow) },
+      planning: { label: 'Planeamentos (registos)', rows: () => DB.planning },
       ipPlans: { label: 'Planeamentos IP (arquivo)', rows: () => DB.ipPlans.map(Planner.flatRow) },
       viability: { label: 'Viabilidade', rows: () => DB.viability },
       coverageSites: { label: 'Cobertura — sites', rows: () => DB.coverage.sites },
@@ -3194,18 +3194,15 @@ App.register('dashboard', {
 });
 
 /* ============ 7.4 PLANEAMENTO ============ */
-/** V10.1 — campos da implementação (ver js/modules/implementacao.js). A semana é calculada pela data. */
-const PLAN_IMPL_KEYS = ['ESTADO IMPLEMENTAÇÃO', 'DATA IMPLEMENTAÇÃO', 'SEMANA_IMPLEMENTADA', 'IMPLEMENTADO POR', 'OBSERVAÇÕES'];
-const PLAN_FIELDS = ['ID', 'NOME LINK', 'DESIGNAÇÃO', 'RESPONSÁVEL', 'STATUS', 'DATA SOLICITAÇÃO', 'DATA ATRIBUIÇÃO', 'DATA DE PLANEAMENTO', 'TIPO DE TX', 'SEMANA_SOLICITADA', 'SEMANA_DISTRIBUÍDA', 'SEMANA_ATENDIDA', ...PLAN_IMPL_KEYS];
+const PLAN_FIELDS = ['ID', 'NOME LINK', 'DESIGNAÇÃO', 'RESPONSÁVEL', 'STATUS', 'DATA SOLICITAÇÃO', 'DATA ATRIBUIÇÃO', 'DATA DE PLANEAMENTO', 'TIPO DE TX', 'SEMANA_SOLICITADA', 'SEMANA_DISTRIBUÍDA', 'SEMANA_ATENDIDA'];
 Crud.schemas.planning = () => ({
   mod: 'planning', path: 'planning', title: 'planeamento', prefix: 'pl',
-  validate: (v) => PlanImpl.validate(v),
-  fields: [...PLAN_FIELDS.filter((k) => !PLAN_IMPL_KEYS.includes(k)).map((k) => ({
+  fields: PLAN_FIELDS.map((k) => ({
     key: k, label: k, required: k === 'ID' || k === 'NOME LINK',
     type: k.startsWith('DATA') ? 'date' : k === 'RESPONSÁVEL' ? 'select' : k === 'STATUS' ? 'select' : k === 'TIPO DE TX' ? 'datalist' : 'text',
     options: k === 'RESPONSÁVEL' ? () => DB.lists.survey['RESPONSÁVEL'] || [] : k === 'STATUS' ? ['FEITO', 'NÃO FEITO', 'EM CURSO', 'RECUADO'] : k === 'TIPO DE TX' ? () => uniq([...DB.lists.txMedia.map((t) => t.nome), ...DB.planning.map((p) => p['TIPO DE TX']).filter(Boolean)]) : undefined,
     full: k === 'DESIGNAÇÃO'
-  })), ...PlanImpl.fields(), ...CustomFields.fields('planning')],
+  })),
   defaults: { STATUS: 'NÃO FEITO', 'DATA SOLICITAÇÃO': todayISO() }
 });
 
@@ -3290,7 +3287,7 @@ App.register('planning', {
   after() { if (App.sub.planning === 'Visão geral') Planning.charts(); if (App.sub.planning === 'Arquivo') Planning.archiveCharts(); },
   datasets() {
     const sub = App.sub.planning;
-    if (sub === 'Visão geral') return [{ name: 'Registos (filtro)', rows: Planning.rows().map(PlanImpl.exportRow) }, { name: 'Registos (todos)', rows: DB.planning.map(PlanImpl.exportRow) }];
+    if (sub === 'Visão geral') return [{ name: 'Registos (filtro)', rows: Planning.rows() }, { name: 'Registos (todos)', rows: DB.planning }];
     if (sub === 'Arquivo') return [{ name: 'Planeamentos (filtro)', rows: Planning.archiveRows() }, { name: 'Todos os planeamentos IP', rows: DB.ipPlans.map(Planner.flatRow) }];
     if (sub === 'VRF') return [{ name: 'VRF', rows: DB.vrfs.map(({ _id, id, ...v }) => v), cols: VRF_FIELDS }];
     if (sub === 'Meios TX') return [{ name: 'Meios TX', rows: DB.lists.txMedia.map((t) => ({ Meio: t.nome, 'Modelo da folha': Planner.txTpl(t.nome), 'Com OLT': t.olt ? 'Sim' : 'Não', 'Descrição': t.desc })) }];
@@ -3317,28 +3314,25 @@ const Planning = {
     const rows = Planning.rows(); const done = rows.filter((r) => r.STATUS === 'FEITO').length;
     const p2mp = DB.planning.filter((r) => /^P2MP/i.test(r['TIPO DE TX'] || '')).length;
     const dup = Object.entries(countBy(DB.planning, 'ID')).filter(([, c]) => c > 1).map(([k]) => k);
-    App.exportRows.planning = () => Planning.rows().map(PlanImpl.exportRow);
+    App.exportRows.planning = Planning.rows;
     return `${p2mp ? `<p class="note warn mb-12">${p2mp} registos usam “P2MP-…” no tipo de TX, enquanto o planeador usa “PMP-…”. <button class="btn small" data-action="plan-normalize">Uniformizar para PMP</button></p>` : ''}
       ${dup.length ? `<p class="note warn mb-12">IDs repetidos nos registos: ${esc(dup.join(', '))}. Verifique se são replaneamentos ou duplicados.</p>` : ''}
       ${Filters.bar('planning', { dateField: 'DATA SOLICITAÇÃO', dateLabel: 'Data de solicitação' })}
-      <div class="kpis">${App.kpi('Registos (filtro)', fmtInt(rows.length))}${App.kpi('Feitos', fmtInt(done), 'ok')}${App.kpi('Por fazer', fmtInt(rows.length - done), rows.length - done ? 'warn' : 'ok')}${PlanImpl.kpis(rows)}
+      <div class="kpis">${App.kpi('Registos (filtro)', fmtInt(rows.length))}${App.kpi('Feitos', fmtInt(done), 'ok')}${App.kpi('Por fazer', fmtInt(rows.length - done), rows.length - done ? 'warn' : 'ok')}
         ${App.kpi('Planeamentos IP em curso', fmtInt(DB.ipPlans.filter((p) => !p.archived).length), 'sig')}${App.kpi('Arquivados (concluídos)', fmtInt(DB.ipPlans.filter((p) => p.archived).length), 'ok')}${App.kpi('VRF registados', fmtInt(DB.vrfs.length))}</div>
       <div class="grid c2">${Charts.card('pl_resp', 'Planeamentos por responsável')}${Charts.card('pl_tx', 'Planeamentos por tipo de TX')}
-        ${Charts.card('pl_status', 'Estado dos planeamentos')}${Charts.card('pl_week', 'Planeamentos por semana atendida')}${PlanImpl.chartCards()}</div>
-      ${PlanImpl.matrixPanel(rows)}
+        ${Charts.card('pl_status', 'Estado dos planeamentos')}${Charts.card('pl_week', 'Planeamentos por semana atendida')}</div>
       <section class="panel mt-16"><div class="panel-head"><h3>Gráficos definidos pelo administrador</h3></div>${Widgets.html('planning')}</section>
       <section class="panel mt-16"><div class="panel-head"><h3>Registos de planeamento</h3>
         ${Auth.can('planning', 'edit') ? `<button class="btn primary small" data-action="crud-add" data-path="planning">+ Planeamento</button>
         <button class="btn small" data-action="plan-reassign">Reatribuir seleccionados</button>
-        <button class="btn small" data-action="plan-mark-impl">Marcar implementação…</button>
-         <button class="btn small" data-action="plan-import">Importar Excel/CSV</button>
-         <button class="btn small" data-action="plan-fields">Campos adicionais (${CustomFields.list('planning').length})…</button>` : ''}
+        <button class="btn small" data-action="plan-import">Importar Excel/CSV</button>` : ''}
         <button class="btn small" data-action="export-src" data-src="planning" data-name="Planeamentos">Exportar</button></div>
         ${Table.html('planning', {
           rows, selectable: Auth.can('planning', 'edit'), caption: 'Registos de planeamento',
           columns: [{ key: 'ID', mono: true }, { key: 'NOME LINK', label: 'Cliente / link' }, { key: 'DESIGNAÇÃO', label: 'Designação' }, { key: 'RESPONSÁVEL', label: 'Responsável' },
             { key: 'STATUS', label: 'Estado', render: (r) => UI.tag(r.STATUS) }, { key: 'TIPO DE TX', label: 'Tipo TX' }, { key: 'SEMANA_ATENDIDA', label: 'Semana atendida' },
-            { key: 'DATA DE PLANEAMENTO', label: 'Data planeamento', render: (r) => esc(fmtDate(r['DATA DE PLANEAMENTO'])) }, ...PlanImpl.columns()],
+            { key: 'DATA DE PLANEAMENTO', label: 'Data planeamento', render: (r) => esc(fmtDate(r['DATA DE PLANEAMENTO'])) }],
           actions: (r) => Crud.actions('planning', 'planning', r, `${r.ID} ${r['NOME LINK']}`)
         })}</section>`;
   },
@@ -3348,7 +3342,6 @@ const Planning = {
     chartCount('pl_tx', 'Planeamentos por tipo de TX', rows, 'TIPO DE TX', { type: 'doughnut', mod: 'planning' });
     chartCount('pl_status', 'Estado dos planeamentos', rows, 'STATUS', { type: 'pie', mod: 'planning' });
     chartCount('pl_week', 'Planeamentos por semana atendida', rows, 'SEMANA_ATENDIDA', { type: 'line', mod: 'planning', top: 0, sortBy: 'label' });
-    PlanImpl.charts(rows);
     Widgets.draw('planning');
   },
 
@@ -12689,7 +12682,7 @@ const AppShare = {
     const m = UI.modal({ title: 'Partilhar e instalar a aplicação', size: 'narrow',
       body: `${u ? `<label for="shu">Ligação da aplicação</label><div class="flex"><input id="shu" readonly value="${esc(u)}"><button type="button" class="btn" data-copy>Copiar</button></div>` : '<p class="note">Está a usar o ficheiro .html no computador. Para partilhar, envie o próprio ficheiro (anexo de e-mail, Teams, WhatsApp ou pasta partilhada) — funciona sem internet. Para instalar como aplicação, publique a pasta «ficheiros separados» (GitHub Pages / SharePoint) e partilhe a ligação.</p>'}
         <div class="toolbar mt-12">${canShare ? '<button type="button" class="btn primary" data-share>Partilhar…</button>' : ''}<a class="btn" data-mail href="mailto:?subject=${encodeURIComponent('Aplicação DPDORE')}&body=${encodeURIComponent(msg)}">E-mail</a>
-          <a class="btn" data-wa href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener noreferrer">WhatsApp</a></div>
+          <a class="btn" data-wa href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>${u ? '<button type="button" class="btn" data-file>Enviar a aplicação (ficheiro)</button>' : ''}</div>
         <h4 class="h4 mt-12">Instalar neste computador / telemóvel</h4>
         ${AppShare.deferred ? '<button type="button" class="btn primary" data-install>Instalar aplicação</button>' : `<p class="muted m-0">${matchMedia('(display-mode: standalone)').matches ? 'A aplicação já está instalada.' : u ? 'Chrome / Edge: ícone «Instalar» na barra de endereço (ou menu ⋮ › Instalar). iPhone (Safari): Partilhar › Adicionar ao ecrã principal.' : 'A instalação precisa da versão publicada (endereço https://…).'}</p>`}
         <p class="field-help mt-12">Os dados não seguem com a ligação nem com o ficheiro: cada utilizador entra com a sua conta e os dados passam-se com as cópias de segurança (ou a pasta das cópias).</p>`,
