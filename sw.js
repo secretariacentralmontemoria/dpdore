@@ -3,17 +3,17 @@ const CACHE = "dpdore-v905-e4a82c17";
 const FILES = [
   "./",
   "./index.html",
-  "./styles.css?v=e4a82c17",
-  "./chart.umd.min.js",
-  "./xlsx.full.min.js",
-  "./jszip.min.js",
-  "./pptxgen.min.js",
-  "./data.js?v=e4a82c17",
-  "./app.js?v=e4a82c17",
-  "./pwa.js?v=e4a82c17",
+  "./css/styles.css?v=e4a82c17",
+  "./js/vendor/chart.umd.min.js",
+  "./js/vendor/xlsx.full.min.js",
+  "./js/vendor/jszip.min.js",
+  "./js/vendor/pptxgen.min.js",
+  "./js/data.js?v=e4a82c17",
+  "./js/app.js?v=e4a82c17",
+  "./js/pwa.js?v=e4a82c17",
   "./manifest.webmanifest",
-  "./icon-192.png",
-  "./icon-512.png"
+  "./icons/icon-192.png",
+  "./icons/icon-512.png"
 ];
 const ESPERA_REDE = 3500;
 self.addEventListener("install", (e) => {
