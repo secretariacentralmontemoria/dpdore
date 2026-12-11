@@ -1789,7 +1789,7 @@ const Planner = {
       if (!active[f]) return;
       const v = m[f]; if (!v) { add('error', `${meta.label}: campo obrigatório.`, meta.cell); return; }
       const p = IP.parse(v);
-      if (p.error || p.v6) { add('error', `${meta.cell}: ${p.error || 'este campo é IPv4 — para IPv6 use o painel «IPv6 (dupla pilha)»'}.`, meta.cell); return; }
+      if (p.error) { add('error', `${meta.cell}: ${p.error}.`, meta.cell); return; }
       if (p.hostBitsSet) add('warn', `${meta.cell}: ${v} não é endereço de rede. Sugestão: ${p.cidr}.`, meta.cell, { field: f, value: p.cidr, label: `Usar ${p.cidr}` });
       const ex = expect[f]; if (ex && !ex[0].includes(p.prefix)) add('warn', `${meta.cell}: prefixo /${p.prefix}; o esperado é ${ex[2]}.`, meta.cell);
     });
@@ -1819,7 +1819,7 @@ const Planner = {
     const aggV = [m.aggVlanOM, hasI && m.aggVlanInt, hasV && m.aggVlanVpn].filter(Boolean); if (uniq(aggV).length !== aggV.length) add('error', 'C40–C42: VLAN repetidas no agregador.', 'C41');
 
     // Sobreposição de sub-redes no próprio planeamento
-    const nets = Object.keys(SUBNET_FIELDS).filter((f) => active[f] && m[f] && !IP.parse(m[f])?.error && !IP.is6(m[f]));
+    const nets = Object.keys(SUBNET_FIELDS).filter((f) => active[f] && m[f] && !IP.parse(m[f])?.error);
     for (let i = 0; i < nets.length; i++) for (let j = i + 1; j < nets.length; j++) {
       if (IP.overlaps(m[nets[i]], m[nets[j]])) add('error', `${SUBNET_FIELDS[nets[i]].cell} e ${SUBNET_FIELDS[nets[j]].cell} sobrepõem-se (${m[nets[i]]} × ${m[nets[j]]}).`, SUBNET_FIELDS[nets[j]].cell);
     }
@@ -2399,7 +2399,7 @@ const FH = {
     let v = Math.max(...used) + 1; while (used.includes(v) && v < 4094) v++;
     if (v <= 4094) m.svc = { ...(m.svc || {}), [key]: { ...(m.svc?.[key] || {}), vlan: String(v) } };
   },
-  isPrivate(cidr) { const p = IP.parse(cidr); if (!p || p.error) return false; if (p.v6) return IP.isPrivate(cidr); const a = p.net >>> 24, b = (p.net >>> 16) & 255; return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127); },
+  isPrivate(cidr) { const p = IP.parse(cidr); if (!p || p.error) return false; const a = p.net >>> 24, b = (p.net >>> 16) & 255; return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127); },
   /* ---- Base de dados: sub-redes, IPs e VLAN já atribuídos ---- */
   allocate(p, who, ips, nets) {
     const m = { ...FH.blank(p.tx), ...p }; const ok = (c) => c && !IP.parse(c)?.error;
@@ -2647,14 +2647,14 @@ const FH = {
     const defs = FH.netDefs(m);
     defs.forEach((n) => {
       if (!n.value) { if (!n.opt) add('error', n.why ? `${n.label}: ${n.why}.` : `${n.label}: campo obrigatório.`, n.id); return; }
-      const p = IP.parse(n.value); if (p.error || p.v6) { add('error', `${n.label}: ${p.error || 'este campo é IPv4 — para IPv6 use o painel «IPv6 (dupla pilha)»'}.`, n.id); return; }
+      const p = IP.parse(n.value); if (p.error) { add('error', `${n.label}: ${p.error}.`, n.id); return; }
       if (p.hostBitsSet) add('warn', `${n.label}: ${n.value} não é endereço de rede. Sugestão: ${p.cidr} — verifique na calculadora no fim do documento.`, n.id, { field: n.key, value: p.cidr, label: `Usar ${p.cidr}` });
       if (n.kind === 'p2p' && p.prefix !== 30) add('warn', `${n.label}: prefixo /${p.prefix}; o habitual na ligação CPE ↔ site é /30 (1.º host no site, 2.º no CPE).`, n.id);
       if (n.kind === 'lan' && p.prefix > 30) add('warn', `${n.label}: /${p.prefix} não deixa endereços para a LAN do cliente.`, n.id);
       if (n.kind === 'host' && p.prefix !== 32) add('warn', `${n.label}: /${p.prefix} — de preferência /32.`, n.id);
       if (n.pub && FH.isPrivate(n.value)) add('warn', `${n.label}: ${n.value} é um endereço privado — para INTERNET prefira um bloco de IP público.`, n.id);
     });
-    const valid = defs.filter((n) => n.value && !IP.parse(n.value)?.error && !IP.is6(n.value));
+    const valid = defs.filter((n) => n.value && !IP.parse(n.value)?.error);
     for (let i = 0; i < valid.length; i++) for (let j = i + 1; j < valid.length; j++) {
       if (IP.overlaps(valid[i].value, valid[j].value)) add('error', `${valid[i].label} e ${valid[j].label} sobrepõem-se (${valid[i].value} × ${valid[j].value}).`, valid[j].id);
     }
@@ -2847,7 +2847,7 @@ Object.assign(FH, {
     let issues = 0;
     const rows = defs.map((n) => {
       const p = IP.parse(n.value);
-      if (p.error || p.v6) { issues++; return `<tr class="bad"><th scope="row">${esc(n.cell)}</th><td class="mono">${esc(n.value)}</td><td colspan="5">${esc(p.error || 'campo IPv4 — para IPv6 use o painel «IPv6 (dupla pilha)»')}.</td></tr>`; }
+      if (p.error) { issues++; return `<tr class="bad"><th scope="row">${esc(n.cell)}</th><td class="mono">${esc(n.value)}</td><td colspan="5">${esc(p.error)}.</td></tr>`; }
       const c = FH.calc(p); const tips = [];
       if (p.hostBitsSet) tips.push(`não é endereço de rede → <b class="mono">${esc(p.cidr)}</b> <button type="button" class="btn small" data-action="plan-fix" data-f="${esc(n.key)}" data-v="${esc(p.cidr)}">Usar ${esc(p.cidr)}</button>`);
       if (n.kind === 'p2p' && p.prefix !== 30) tips.push('o habitual é /30');
@@ -13077,259 +13077,6 @@ const Sync = {
     'sync-now': () => { Sync.paused = false; Sync.declined = 0; Sync.run('force').then(() => App.rerender?.()); },
     'sync-toggle': () => Auth.requireAdmin(() => { const c = Sync.cfg(); DB.settings.sync = { ...c, enabled: c.enabled === false }; Sync.paused = false; Store.save(); App.rerender(); if (DB.settings.sync.enabled) Sync.start(); }, 'Ligar ou desligar a sincronização exige a palavra-passe de administrador.')
   });
-}
-
-/* ============ 11z. V9.1 — IPv6 (DUPLA PILHA) EM TODO O SISTEMA ============
-   O objecto IP passa a calcular IPv6 como calcula IPv4 (rede, 1.º/2.º endereço utilizável, último, sobreposição, pertença),
-   com aritmética BigInt de 128 bits. O planeamento (modelos FO e FH) ganha o painel «IPv6 (dupla pilha)» com cálculo,
-   validação, sugestões e alocação cruzada entre planeamentos; há uma calculadora IPv4/IPv6 e um tutorial (secção recolhível). */
-const IP6 = {
-  MAX: (1n << 128n) - 1n,
-  /** Endereço IPv6 → BigInt (ou null). Aceita «::», maiúsculas e cauda IPv4 (::ffff:10.0.0.1). Não aceita zona (%). */
-  toBig(s) {
-    let t = String(s ?? '').trim(); if (!t || !t.includes(':') || /[^0-9a-fA-F:.]/.test(t)) return null;
-    if (t.includes('.')) { const i = t.lastIndexOf(':'); const v4 = IP.toInt(t.slice(i + 1)); if (v4 === null) return null; t = `${t.slice(0, i + 1)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`; }
-    const dbl = t.split('::'); if (dbl.length > 2) return null;
-    const grp = (x) => (x === '' ? [] : x.split(':'));
-    const head = grp(dbl[0]); const rest = dbl.length === 2 ? grp(dbl[1]) : [];
-    if (dbl.length === 1 && head.length !== 8) return null;
-    if (dbl.length === 2 && head.length + rest.length > 7) return null;
-    const all = dbl.length === 2 ? [...head, ...Array(8 - head.length - rest.length).fill('0'), ...rest] : head;
-    if (all.some((g) => !/^[0-9a-fA-F]{1,4}$/.test(g))) return null;
-    return all.reduce((a, g) => (a << 16n) | BigInt(parseInt(g, 16)), 0n);
-  },
-  groups(n) { return Array.from({ length: 8 }, (_, i) => Number((n >> BigInt((7 - i) * 16)) & 0xffffn)); },
-  /** Forma recomendada (RFC 5952): minúsculas, sem zeros à esquerda, «::» na maior sequência de zeros (≥ 2 grupos). */
-  toStr(n) {
-    const g = IP6.groups(n); let best = -1, bl = 0;
-    for (let i = 0; i < 8;) { if (g[i] !== 0) { i++; continue; } let j = i; while (j < 8 && g[j] === 0) j++; if (j - i > bl) { best = i; bl = j - i; } i = j; }
-    const hx = (a) => a.map((x) => x.toString(16)).join(':');
-    return bl < 2 ? hx(g) : `${hx(g.slice(0, best))}::${hx(g.slice(best + bl))}`;
-  },
-  expanded(n) { return IP6.groups(n).map((x) => x.toString(16).padStart(4, '0')).join(':'); },
-  fmt(b) { return b.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' '); },
-  /** Interpreta «endereço/prefixo». Devolve {v6, ip, prefix, net, last, bcast, size, mask, hostBitsSet, cidr} ou {error}. */
-  parse(cidr) {
-    const s = String(cidr ?? '').trim(); if (!s) return null;
-    const m = s.match(/^([0-9a-fA-F:.]+)\s*\/\s*(\d{1,3})$/);
-    if (!m) return { error: IP6.toBig(s) !== null ? 'Falta o prefixo — use endereço/prefixo (ex.: 2001:db8:100:a::/64)' : 'Formato IPv6 inválido — use endereço/prefixo (ex.: 2001:db8:100:a::/64)' };
-    const ip = IP6.toBig(m[1]); const prefix = +m[2];
-    if (ip === null) return { error: 'Endereço IPv6 inválido' };
-    if (prefix < 16 || prefix > 128) return { error: 'Prefixo fora do intervalo /16–/128' };
-    const mask = (IP6.MAX << BigInt(128 - prefix)) & IP6.MAX; const net = ip & mask; const size = 1n << BigInt(128 - prefix); const last = net + size - 1n;
-    return { v6: true, ip, prefix, net, last, bcast: last, size, mask, hostBitsSet: ip !== net, cidr: `${IP6.toStr(net)}/${prefix}` };
-  },
-  /** 1.º endereço utilizável: o endereço de rede (::) é o anycast do router de sub-rede (RFC 4291), excepto em /127 e /128. */
-  first(p) { return p.prefix >= 127 ? p.net : p.net + 1n; },
-  second(p) { return p.prefix === 127 ? p.net + 1n : p.prefix === 128 ? null : (p.size > 3n ? p.net + 2n : null); },
-  /** Classificação do endereço (RFC 4291/4193/3849). */
-  kind(n) {
-    const inR = (base, pre) => { const b = IP6.toBig(base); const mk = (IP6.MAX << BigInt(128 - pre)) & IP6.MAX; return (n & mk) === b; };
-    if (n === 0n) return 'não especificado (::)'; if (n === 1n) return 'loopback (::1)';
-    if (inR('fc00::', 7)) return 'ULA — privado (fc00::/7)'; if (inR('fe80::', 10)) return 'link-local (fe80::/10)';
-    if (inR('ff00::', 8)) return 'multicast (ff00::/8)'; if (inR('2001:db8::', 32)) return 'documentação (2001:db8::/32) — não encaminhável';
-    if (inR('::ffff:0:0', 96)) return 'IPv4 mapeado (::ffff:0:0/96)'; if (inR('2000::', 3)) return 'global unicast (2000::/3)'; return 'reservado / outro';
-  },
-  isPrivate(n) { const inR = (base, pre) => { const b = IP6.toBig(base); const mk = (IP6.MAX << BigInt(128 - pre)) & IP6.MAX; return (n & mk) === b; }; return n === 0n || n === 1n || inR('fc00::', 7) || inR('fe80::', 10); },
-  /** Zona de DNS inverso (ip6.arpa) do prefixo, ao nível do dígito hexadecimal inteiro. */
-  reverse(p) { const nib = Math.floor(p.prefix / 4); return `${IP6.expanded(p.net).replace(/:/g, '').slice(0, nib).split('').reverse().join('.')}.ip6.arpa`; },
-  /** Sub-blocos de um bloco: devolve {total, list} (no máximo `limit` blocos). */
-  split(p, newPrefix, limit = 64) {
-    if (newPrefix <= p.prefix || newPrefix > 128) return { total: 0n, list: [] };
-    const total = 1n << BigInt(newPrefix - p.prefix); const step = 1n << BigInt(128 - newPrefix); const list = [];
-    for (let i = 0n; i < total && list.length < limit; i++) list.push(`${IP6.toStr(p.net + i * step)}/${newPrefix}`);
-    return { total, list };
-  }
-};
-/* ---- IP passa a ser dupla pilha: as funções existentes escolhem IPv4 ou IPv6 pelo texto (com «:» = IPv6) ---- */
-{
-  const is6 = (s) => String(s ?? '').includes(':');
-  const o = { parse: IP.parse.bind(IP), first: IP.first.bind(IP), second: IP.second.bind(IP), hosts: IP.hosts.bind(IP), contains: IP.contains.bind(IP), overlaps: IP.overlaps.bind(IP), isIP: IP.isIP.bind(IP), isPrivate: IP.isPrivate.bind(IP) };
-  IP.is6 = is6;
-  IP.parse = (c) => (is6(c) ? IP6.parse(c) : o.parse(c));
-  IP.first = (c) => { if (!is6(c)) return o.first(c); const p = IP6.parse(c); return p && !p.error ? IP6.toStr(IP6.first(p)) : ''; };
-  IP.second = (c) => { if (!is6(c)) return o.second(c); const p = IP6.parse(c); if (!p || p.error) return ''; const s = IP6.second(p); return s === null ? '' : IP6.toStr(s); };
-  IP.hosts = (c, limit = 4096) => {
-    if (!is6(c)) return o.hosts(c, limit); const p = IP6.parse(c); if (!p || p.error) return [];
-    const out = []; const end = p.last; for (let i = IP6.first(p); i <= end && out.length < limit; i++) out.push(IP6.toStr(i)); return out;
-  };
-  IP.contains = (c, ip) => {
-    if (!is6(c)) return o.contains(c, ip); const p = IP6.parse(c); const n = IP6.toBig(String(ip).split('/')[0]); return !!(p && !p.error && n !== null && n >= p.net && n <= p.last);
-  };
-  IP.overlaps = (a, b) => {
-    if (is6(a) !== is6(b)) return false; if (!is6(a)) return o.overlaps(a, b);
-    const x = IP6.parse(a), y = IP6.parse(b); if (!x || !y || x.error || y.error) return false; return x.net <= y.last && y.net <= x.last;
-  };
-  IP.isIP = (ip) => (is6(ip) ? IP6.toBig(ip) !== null : o.isIP(ip));
-  IP.isPrivate = (c) => { if (!is6(c)) return o.isPrivate(c); const p = IP6.parse(c); const n = p && !p.error ? p.net : IP6.toBig(c); return n === null || n === undefined ? false : IP6.isPrivate(n); };
-  IP.norm = (ip) => { if (!is6(ip)) return String(ip ?? '').trim(); const n = IP6.toBig(ip); return n === null ? String(ip).trim() : IP6.toStr(n); };
-}
-
-/* ---- Tutorial (secção recolhível) ---- */
-const V6_TUTORIAL = `<details class="v6-tut"><summary>Tutorial: como o IPv6 funciona e como se calcula</summary><div class="v6-tut-body">
-<h4>1. O endereço</h4><p>Um endereço IPv6 tem <b>128 bits</b>, escritos em <b>8 grupos de 4 dígitos hexadecimais</b> separados por «:» (cada grupo = 16 bits). Exemplo completo: <span class="mono">2001:0db8:0100:000a:0000:0000:0000:0001</span>.</p>
-<h4>2. Como se abrevia (RFC 5952)</h4><ul><li>Apagam-se os zeros à esquerda de cada grupo: <span class="mono">0db8 → db8</span>, <span class="mono">000a → a</span>.</li><li>A <b>maior</b> sequência de grupos a zero (2 ou mais) troca-se por «<span class="mono">::</span>», <b>uma só vez</b>: <span class="mono">2001:db8:100:a::1</span>.</li><li>Escreve-se em minúsculas. O sistema normaliza sempre para esta forma.</li></ul>
-<h4>3. Prefixo (como o /24 do IPv4)</h4><p><span class="mono">/N</span> diz quantos bits iniciais identificam a rede; os restantes <span class="mono">128 − N</span> identificam o equipamento. Não existe máscara escrita nem broadcast. Cada dígito hexadecimal vale 4 bits: <span class="mono">/48</span> = 12 dígitos = 3 grupos; <span class="mono">/64</span> = 4 grupos.</p>
-<h4>4. Calcular a rede, o primeiro e o último endereço</h4><ol><li>Escreva o endereço por extenso (8 grupos).</li><li>Mantenha os bits do prefixo e ponha <b>0</b> nos restantes: é o <b>endereço de rede</b>.</li><li>Ponha <b>1</b> nos bits restantes (em hexadecimal, <span class="mono">f</span>): é o <b>último endereço</b>.</li></ol>
-<p><b>Exemplo (prefixo múltiplo de 4):</b> <span class="mono">2001:db8:100:a::1/64</span> → fixos os 4 primeiros grupos; rede <span class="mono">2001:db8:100:a::/64</span>; último <span class="mono">2001:db8:100:a:ffff:ffff:ffff:ffff</span>.</p>
-<p><b>Exemplo (prefixo não múltiplo de 4):</b> <span class="mono">2001:db8:1:2345::/52</span>. 52 bits = 13 dígitos: <span class="mono">2001 0db8 0001 2</span> são fixos; os 3 dígitos seguintes (<span class="mono">345</span>) passam a <span class="mono">000</span> → rede <span class="mono">2001:db8:1:2000::/52</span>; último <span class="mono">2001:db8:1:2fff:ffff:ffff:ffff:ffff</span>.</p>
-<h4>5. Quantos endereços</h4><p>Um prefixo /N tem <span class="mono">2<sup>128−N</sup></span> endereços. Uma /64 tem 2<sup>64</sup> = 18 446 744 073 709 551 616. Uma /48 contém 2<sup>16</sup> = 65 536 sub-redes /64. Dividir /N em /M dá <span class="mono">2<sup>M−N</sup></span> blocos: uma /40 dá 256 blocos /48.</p>
-<h4>6. Endereços reservados e utilizáveis</h4><ul><li>O endereço de rede (<span class="mono">…::</span>) é o <b>anycast do router de sub-rede</b> (RFC 4291): <b>não se atribui a equipamentos</b>. O 1.º utilizável é rede+1 (habitualmente o gateway) e o 2.º é rede+2, como no IPv4.</li><li>Ligações ponto a ponto: <b>/127</b> (RFC 6164) — os dois endereços (rede e rede+1) são utilizáveis, como o /31 do IPv4. Também se vê /126 (como o /30).</li><li><span class="mono">fd00::/8</span> (ULA, RFC 4193) e <span class="mono">fe80::/10</span> (link-local) não são públicos; <span class="mono">2001:db8::/32</span> é só para documentação (RFC 3849); os endereços globais estão em <span class="mono">2000::/3</span>.</li></ul>
-<h4>7. Prefixos habituais no DPDORE</h4><div class="table-wrap"><table><thead><tr><th scope="col">Uso</th><th scope="col">IPv4</th><th scope="col">IPv6</th></tr></thead><tbody>
-<tr><td>Gestão (O&amp;M)</td><td>/25</td><td>/64</td></tr><tr><td>LAN do cliente (Internet / VPN)</td><td>/30 a /24</td><td>/64 por LAN (SLAAC exige /64); bloco /56 ou /48 se tiver várias LAN</td></tr>
-<tr><td>WAN ponto a ponto</td><td>/30</td><td>/127 (ou /126)</td></tr><tr><td>Endereço único (loopback)</td><td>/32</td><td>/128</td></tr><tr><td>Rota por omissão</td><td>0.0.0.0/0</td><td>::/0</td></tr></tbody></table></div>
-<h4>8. Dupla pilha e planeamento</h4><p>Dupla pilha = o mesmo serviço tem <b>IPv4 e IPv6</b>. O planeamento mantém os campos IPv4 e junta o painel IPv6, com o mesmo cálculo e as mesmas verificações (prefixo, sobreposição, pertença, duplicados noutros planeamentos). Os VRF precisam da família de endereços IPv6 activa nos equipamentos.</p>
-<h4>9. DNS inverso</h4><p>Escrevem-se os dígitos hexadecimais ao contrário, separados por pontos, e junta-se «.ip6.arpa». Para <span class="mono">2001:db8::/32</span>: <span class="mono">8.b.d.0.1.0.0.2.ip6.arpa</span>. Só se delega em fronteiras de 4 bits (/32, /36, /40, /44, /48…).</p>
-</div></details>`;
-
-/* ---- Painel IPv6 do planeamento ---- */
-const V6 = {
-  /** Redes e endereços IPv6 do planeamento, conforme o modelo (FO: células D10…E42; FH: as redes do documento). */
-  defs(m) {
-    if (Planner.isFH(m)) {
-      return FH.netDefs(m).map((n) => ({ key: n.key, cell: n.cell, label: n.label, type: 'net', kind: n.kind === 'p2p' ? 'p2p' : n.kind === 'host' ? 'host' : 'lan', pub: !!n.pub }));
-    }
-    const hasI = Planner.has(m, 'INTERNET'), hasV = Planner.has(m, 'VPN'); const olt = !!Planner.txInfo(m.tx).olt;
-    const L = [['omNet', 'D10', 'Sub-rede O&M da OLT', 'mgmt', true], ['pubNet', 'D11', 'Rede pública do cliente', 'lan', hasI, true], ['lanVpn', 'D12', 'LAN VPN do cliente', 'lan', hasV],
-      ['wanIntNet', 'D13', 'WAN Internet da OLT', 'p2p', hasI], ['wanVpnNet', 'D14', 'WAN VPN OLT ↔ ONU', 'p2p', hasV], ['aggIntNet', 'E41', 'WAN Internet agregador ↔ OLT', 'p2p', hasI && olt], ['aggVpnNet', 'E42', 'WAN VPN agregador ↔ OLT', 'p2p', hasV && olt]];
-    const nets = L.filter((x) => x[4]).map(([key, cell, label, kind, , pub]) => ({ key, cell, label, type: 'net', kind, pub: !!pub }));
-    const ips = [['omIp', 'E10', 'IP O&M do cliente', 'omNet', true], ['wanIntIp', 'E13', 'IP WAN Internet do cliente', 'wanIntNet', hasI], ['wanVpnIp', 'E14', 'IP WAN VPN do cliente', 'wanVpnNet', hasV]]
-      .filter((x) => x[4]).map(([key, cell, label, parent]) => ({ key, cell, label, type: 'ip', parent }));
-    return [...nets, ...ips];
-  },
-  val(m, k) { return String(m.v6?.[k] ?? '').trim(); },
-  /** Guarda o IPv6 na forma recomendada (RFC 5952) quando é válido; se não for, mantém o texto escrito. */
-  clean(v) { const t = String(v ?? '').trim().replace(/\s+/g, ''); if (!t || !t.includes(':')) return t; if (t.includes('/')) { const p = IP6.parse(t); return p && !p.error ? `${IP6.toStr(p.ip)}/${p.prefix}` : t; } const n = IP6.toBig(t); return n === null ? t : IP6.toStr(n); },
-  any(m) { return Object.values(m.v6 || {}).some((v) => String(v ?? '').trim()); },
-  /** Prefixos esperados por tipo de rede. */
-  expect: { mgmt: { ok: [64], txt: '/64' }, lan: { ok: null, txt: '/64 (ou /56, /48 se houver várias LAN)' }, p2p: { ok: [127, 126, 64], txt: '/127 (ou /126)' }, host: { ok: [128], txt: '/128' } },
-  validate(m) {
-    const out = []; const add = (sev, msg, cell, fix) => out.push({ sev, msg, cell: `v6:${cell}`, fix });
-    if (!V6.any(m)) return out;
-    const defs = V6.defs(m); const nets = defs.filter((d) => d.type === 'net'); const valid = []; const docs = [];
-    nets.forEach((d) => {
-      const v = V6.val(m, d.key); if (!v) return;
-      const p = IP6.parse(v); if (!IP.is6(v) || !p) { add('error', `IPv6 ${d.cell}: «${v}» não é um prefixo IPv6 (use endereço/prefixo, ex.: 2001:db8:100:a::/64).`, d.key); return; }
-      if (p.error) { add('error', `IPv6 ${d.cell}: ${p.error}.`, d.key); return; }
-      valid.push({ d, p, v });
-      if (p.hostBitsSet) add('warn', `IPv6 ${d.cell}: ${v} não é endereço de rede. Sugestão: ${p.cidr}.`, d.key, { field: `v6.${d.key}`, value: p.cidr, label: `Usar ${p.cidr}` });
-      const ex = V6.expect[d.kind];
-      if (ex.ok && !ex.ok.includes(p.prefix)) add('warn', `IPv6 ${d.cell}: prefixo /${p.prefix}; o habitual é ${ex.txt}.`, d.key);
-      if (d.kind === 'lan' && p.prefix > 64) add('warn', `IPv6 ${d.cell}: /${p.prefix} é mais longo que /64 — impede o SLAAC e muitos clientes não o suportam.`, d.key);
-      if (d.pub && IP6.isPrivate(p.net)) add('warn', `IPv6 ${d.cell}: ${p.cidr} é endereçamento privado (ULA/link-local) — a rede pública do cliente deve ser um bloco global (2000::/3).`, d.key);
-      else if (IP6.kind(p.net).startsWith('documentação')) docs.push(d);
-    });
-    if (docs.length) add('info', `IPv6 ${docs.map((x) => x.cell).join(', ')}: prefixo de documentação (2001:db8::/32) — serve para testes e não é encaminhável. Troque pelo bloco real antes de implementar.`, docs[0].key);
-    // IPs dentro da sua rede
-    defs.filter((d) => d.type === 'ip').forEach((d) => {
-      const v = V6.val(m, d.key); const parent = V6.val(m, d.parent); if (!v) return;
-      if (IP6.toBig(v) === null) { add('error', `IPv6 ${d.cell}: «${v}» não é um endereço IPv6 válido.`, d.key); return; }
-      if (!parent || IP6.parse(parent)?.error || !IP.is6(parent)) { add('warn', `IPv6 ${d.cell}: indique primeiro a rede IPv6 correspondente.`, d.key); return; }
-      if (!IP.contains(parent, v)) add('error', `IPv6 ${d.cell}: ${IP.norm(v)} não pertence à sub-rede ${parent}.`, d.key);
-      else { const pp = IP6.parse(parent); const n = IP6.toBig(v);
-        if (n === pp.net && pp.prefix < 127) add('error', `IPv6 ${d.cell}: ${IP.norm(v)} é o endereço anycast da sub-rede (endereço de rede) — não pode ser atribuído a um equipamento.`, d.key);
-        else if (v && IP.norm(v) === IP.first(parent)) add('error', `IPv6 ${d.cell}: ${IP.norm(v)} é o gateway da sub-rede (usado pelo equipamento a montante).`, d.key); }
-    });
-    // Sobreposição no próprio planeamento
-    for (let i = 0; i < valid.length; i++) for (let j = i + 1; j < valid.length; j++) {
-      if (IP6.parse(valid[i].v).net <= valid[j].p.last && valid[j].p.net <= IP6.parse(valid[i].v).last) add('error', `IPv6 ${valid[i].d.cell} e ${valid[j].d.cell} sobrepõem-se (${valid[i].v} × ${valid[j].v}).`, valid[j].d.key);
-    }
-    // Outros planeamentos
-    const al = Planner.allocations(m.id);
-    valid.forEach(({ d, p, v }) => { const hit = al.nets.find((n) => IP.is6(n.cidr) && IP.overlaps(n.cidr, v) && !n.shared); if (hit) add('error', `IPv6 ${d.cell}: ${v} sobrepõe-se à ${hit.what} ${hit.cidr} de ${hit.who}.`, d.key); });
-    defs.filter((d) => d.type === 'ip').forEach((d) => { const v = V6.val(m, d.key); if (v && IP6.toBig(v) !== null && al.ips.has(IP.norm(v))) add('error', `IPv6 ${IP.norm(v)} já está atribuído: ${al.ips.get(IP.norm(v))}.`, d.key); });
-    return out;
-  },
-  sevCls(checks, key) { const c = checks.filter((x) => x.cell === `v6:${key}`); return c.some((x) => x.sev === 'error') ? ' bad' : c.some((x) => x.sev === 'warn') ? ' warn' : ''; },
-  /** Resultados calculados de um prefixo (para a tabela do painel e para a exportação). */
-  calc(v) {
-    const p = IP6.parse(v); if (!p || p.error) return null;
-    const f = IP6.first(p); const s = IP6.second(p);
-    return { p, network: IP6.toStr(p.net), first: IP6.toStr(f), second: s === null ? '' : IP6.toStr(s), last: IP6.toStr(p.last), count: p.size, kind: IP6.kind(p.net) };
-  },
-  panelHTML(m, dis) {
-    const defs = V6.defs(m); if (!defs.length) return '';
-    const checks = V6.validate(m);
-    const ph = { mgmt: '2001:db8:100:1::/64', lan: '2001:db8:100:a::/64', p2p: '2001:db8:100:b::/127', host: '2001:db8:100::1/128' };
-    const kv = (k, v) => `<div class="v6-kv"><span class="muted">${k}</span> <span class="mono">${v}</span></div>`;
-    const rows = defs.map((d) => {
-      const v = V6.val(m, d.key); const sev = V6.sevCls(checks, d.key); const dsb = dis ? ' disabled' : '';
-      const id = `v6_${d.key}`; let calc = '<span class="muted">—</span>';
-      if (d.type === 'net') {
-        const c = v ? V6.calc(v) : null;
-        if (c) calc = kv('Rede', `${esc(c.network)}/${c.p.prefix}`) + kv('Gateway', esc(c.first)) + (c.second ? kv('2.º', esc(c.second)) : '') + kv('Último', esc(c.last)) + kv('Endereços', `${esc(IP6.fmt(c.count))} <span class="muted">(2^${128 - c.p.prefix})</span>`);
-      } else {
-        const parent = V6.val(m, d.parent); const pc = parent ? V6.calc(parent) : null; const ok = v && IP6.toBig(v) !== null;
-        const sug = pc && !v && !dis ? ` <button type="button" class="btn small" data-action="plan-fix" data-f="v6.${esc(d.key)}" data-v="${esc(pc.second || pc.first)}">Sugerir ${esc(pc.second || pc.first)}</button>` : '';
-        calc = ok ? kv('Curta', esc(IP.norm(v))) + kv('Completa', esc(IP6.expanded(IP6.toBig(v)))) + `<div class="v6-kv">${pc ? (IP.contains(parent, v) ? '✓ pertence a ' : '✗ fora de ') + esc(parent) : 'rede IPv6 por indicar'}</div>`
-          : `<span class="muted">${pc ? `rede ${esc(pc.network)}/${pc.p.prefix}` : 'indique primeiro a rede IPv6'}</span>${sug}`;
-      }
-      const msg = checks.filter((x) => x.cell === `v6:${d.key}`).map((x) => `<div class="v6-msg ${x.sev}">${esc(x.msg.replace(/^IPv6 [A-Z]\d+: ?/, ''))}${x.fix?.field && !dis ? ` <button type="button" class="btn small" data-action="plan-fix" data-f="${esc(x.fix.field)}" data-v="${esc(x.fix.value)}">${esc(x.fix.label)}</button>` : ''}</div>`).join('');
-      return `<tr class="${sev.trim()}"><th scope="row"><label for="${id}">${esc(d.cell)} · ${esc(d.label)}</label></th><td><input id="${id}" class="mono v6-in${sev}" type="text" data-pf="v6.${esc(d.key)}" value="${esc(v)}" placeholder="${esc(d.type === 'ip' ? '2001:db8:100:a::2' : ph[d.kind] || ph.lan)}" maxlength="60" spellcheck="false" autocomplete="off" aria-label="IPv6 ${esc(d.cell)} ${esc(d.label)}"${dsb}></td><td class="v6-calc-cell">${calc}</td></tr>${msg ? `<tr class="v6-msgrow"><td colspan="3">${msg}</td></tr>` : ''}`;
-    }).join('');
-    const nErr = checks.filter((c) => c.sev === 'error').length;
-    return `<section class="panel v6-panel" aria-label="IPv6 (dupla pilha)">
-      <div class="panel-head"><h3>IPv6 (dupla pilha)</h3><span class="muted">${V6.any(m) ? (nErr ? UI.plural(nErr, 'erro', 'erros') : 'sem erros') : 'opcional'}</span><button type="button" class="btn small" data-action="ip-calc">Calculadora IPv4/IPv6</button></div>
-      <p class="field-help">Preencha só o que for ter IPv6; os campos IPv4 acima não mudam. Cálculo e verificações iguais às do IPv4 (prefixo, pertença, sobreposição, duplicados noutros planeamentos).</p>
-      <div class="table-wrap"><table class="v6-table"><caption class="sr-only">Endereçamento IPv6 do planeamento</caption><thead><tr><th scope="col">Campo</th><th scope="col">IPv6 (endereço/prefixo)</th><th scope="col">Cálculo</th></tr></thead><tbody>${rows}</tbody></table></div>
-      ${V6_TUTORIAL}</section>`;
-  },
-  /** Linhas para exportação / resumo: [célula, descrição, valor, rede, gateway, 2.º, último]. */
-  rows(m) {
-    return V6.defs(m).filter((d) => V6.val(m, d.key)).map((d) => { const v = V6.val(m, d.key);
-      if (d.type === 'ip') return [d.cell, d.label, IP.norm(v), '', '', '', ''];
-      const c = V6.calc(v); return [d.cell, d.label, c ? `${c.network}/${c.p.prefix}` : v, c ? c.network : '', c ? c.first : '', c ? c.second : '', c ? c.last : '']; });
-  },
-  /** Calculadora IPv4/IPv6 (modal). */
-  calcResult(text, np) {
-    const s = String(text ?? '').trim(); if (!s) return '<p class="muted">Escreva um endereço com prefixo (ex.: <span class="mono">2001:db8:100::/48</span> ou <span class="mono">10.130.100.4/30</span>) ou apenas um endereço IPv6.</p>';
-    const row = (k, v) => `<tr><th scope="row">${k}</th><td class="mono">${v}</td></tr>`;
-    if (IP.is6(s)) {
-      if (!s.includes('/')) { const n = IP6.toBig(s); if (n === null) return '<p class="note error">Endereço IPv6 inválido.</p>';
-        return `<div class="table-wrap"><table><tbody>${row('Forma curta', esc(IP6.toStr(n)))}${row('Forma completa', esc(IP6.expanded(n)))}${row('Tipo', esc(IP6.kind(n)))}${row('Valor (hex)', esc(`0x${n.toString(16).padStart(32, '0')}`))}</tbody></table></div><p class="field-help">Acrescente /prefixo para calcular a rede.</p>`; }
-      const p = IP6.parse(s); if (p.error) return `<p class="note error">${esc(p.error)}.</p>`;
-      const f = IP6.first(p); const sc = IP6.second(p); const split = np && np > p.prefix && np <= 128 ? IP6.split(p, np, 32) : null; const n64 = p.prefix <= 64 ? IP6.fmt(1n << BigInt(64 - p.prefix)) : '—';
-      return `<div class="table-wrap"><table><tbody>${row('Rede', esc(`${IP6.toStr(p.net)}/${p.prefix}`) + (p.hostBitsSet ? ` <span class="muted">(o endereço dado tem bits de host: ${esc(IP6.toStr(p.ip))})</span>` : ''))}${row('Forma completa', esc(`${IP6.expanded(p.net)}/${p.prefix}`))}${row('Máscara (hex)', esc(IP6.expanded(p.mask)))}
-        ${row('1.º endereço utilizável', esc(IP6.toStr(f)))}${row('2.º endereço utilizável', esc(sc === null ? '—' : IP6.toStr(sc)))}${row('Último endereço', esc(IP6.toStr(p.last)))}${row('Nº de endereços', `${esc(IP6.fmt(p.size))} <span class="muted">(2^${128 - p.prefix})</span>`)}${row('Nº de sub-redes /64', n64)}${row('Tipo', esc(IP6.kind(p.net)))}${row('DNS inverso', esc(IP6.reverse(p)))}</tbody></table></div>
-        ${split ? `<h4>Divisão em /${np}: ${esc(IP6.fmt(split.total))} blocos${split.total > 32n ? ' (primeiros 32)' : ''}</h4><div class="v6-split mono">${split.list.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : '<p class="field-help">Indique um novo prefixo (maior que /' + p.prefix + ') para dividir o bloco.</p>'}`;
-    }
-    const p = IP.parse(s); if (!p || p.error) return `<p class="note error">${esc(p?.error || 'Formato inválido')}.</p>`;
-    const mask = FH.calc(p); const wc = IP.toStr((~p.mask) >>> 0); const sp = np && np > p.prefix && np <= 32 ? { total: 2 ** (np - p.prefix), list: Array.from({ length: Math.min(32, 2 ** (np - p.prefix)) }, (_, i) => `${IP.toStr(p.net + i * 2 ** (32 - np))}/${np}`) } : null;
-    return `<div class="table-wrap"><table><tbody>${row('Rede', esc(p.cidr))}${row('Máscara', esc(mask.mask))}${row('Máscara inversa', esc(wc))}${row('1.º utilizável', esc(mask.first))}${row('Último utilizável', esc(mask.last))}${row('Broadcast', esc(mask.bcast))}${row('Nº de endereços utilizáveis', esc(fmtInt(mask.hosts)))}${row('Privado', IP.isPrivate(p.cidr) ? 'sim' : 'não')}</tbody></table></div>
-      ${sp ? `<h4>Divisão em /${np}: ${fmtInt(sp.total)} blocos${sp.total > 32 ? ' (primeiros 32)' : ''}</h4><div class="v6-split mono">${sp.list.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}`;
-  },
-  openCalc(initial = '') {
-    const m = UI.modal({ title: 'Calculadora IPv4 / IPv6', size: 'wide', body: `<div class="v6-calc"><label for="v6c_in">Endereço ou bloco</label><input id="v6c_in" class="mono" type="text" value="${esc(initial)}" placeholder="2001:db8:100::/48  ou  10.130.100.4/30" maxlength="60" spellcheck="false" autocomplete="off">
-      <label for="v6c_np">Dividir em (novo prefixo, opcional)</label><input id="v6c_np" class="mono" type="number" min="1" max="128" step="1" placeholder="ex.: 64" inputmode="numeric">
-      <div data-v6c-out aria-live="polite"></div>${V6_TUTORIAL}</div>`, foot: '<button class="btn primary" type="button" data-close>Fechar</button>' });
-    const out = $('[data-v6c-out]', m.el); const i1 = $('#v6c_in', m.el); const i2 = $('#v6c_np', m.el);
-    const run = () => { try { out.innerHTML = V6.calcResult(i1.value, i2.value ? parseInt(i2.value, 10) : 0); } catch (e) { out.innerHTML = `<p class="note error">Não foi possível calcular: ${esc(e.message)}</p>`; } };
-    i1.addEventListener('input', run); i2.addEventListener('input', run); run(); setTimeout(() => i1.focus(), 50);
-  }
-};
-{
-  const html0 = Planner.html.bind(Planner);
-  Planner.html = (tx) => {
-    let h = html0(tx); try { const m = Planner.model(tx); const dis = Planner.locked(m);
-      h = h.replace('<label for="pnotes"', `${V6.panelHTML(m, dis)}<label for="pnotes"`).replace('<button class="btn" data-action="plan-example">Exemplo</button>', '<button class="btn" data-action="plan-example">Exemplo</button><button class="btn" data-action="ip-calc">Calculadora IP</button>');
-    } catch (e) { console.warn('Painel IPv6:', e); } return h;
-  };
-  const set0 = Planner.set.bind(Planner);
-  Planner.set = (tx, path, value) => { if (String(path).startsWith('v6.')) { const m = Planner.model(tx); m.v6 = { ...(m.v6 || {}), [path.slice(3)]: V6.clean(value) }; Planner.saveDraft(); return; } set0(tx, path, value); };
-  const val0 = Planner.validate.bind(Planner); Planner.validate = (m) => val0(m).concat(V6.validate(m));
-  const al0 = Planner.allocations.bind(Planner);
-  Planner.allocations = (excludeId) => {
-    const r = al0(excludeId);
-    DB.ipPlans.filter((p) => p.id !== excludeId && p.v6).forEach((p) => {
-      const who = `${p.cliente || '—'}${p.clienteId ? ` (${p.clienteId})` : ''}`;
-      V6.defs(p).forEach((d) => { const v = V6.val(p, d.key); if (!v) return; if (d.type === 'ip') { if (IP6.toBig(v) !== null) r.ips.set(IP.norm(v), `IPv6 ${d.label} de ${who}`); } else if (IP.is6(v) && !IP6.parse(v)?.error) r.nets.push({ cidr: v, who, what: `rede IPv6 ${d.label}` }); });
-    });
-    return r;
-  };
-  const fr0 = Planner.flatRow.bind(Planner); Planner.flatRow = (p) => { const r = fr0(p); let rows = []; try { rows = V6.rows(p); } catch (_) { /* sem IPv6 */ } return { ...r, IPv6: rows.map((x) => `${x[0]} ${x[2]}`).join(' | ') }; };
-  const su0 = Planner.summary.bind(Planner); Planner.summary = (m) => { let s = su0(m); try { const rows = V6.rows(m); if (rows.length) s += `\nIPv6 (dupla pilha): ${rows.map((x) => `${x[0]} ${x[2]}${x[4] ? ` (gw ${x[4]})` : ''}`).join(' · ')}`; } catch (_) { /* sem IPv6 */ } return s; };
-  const ao0 = Planner.aoa.bind(Planner); Planner.aoa = (m) => { const a = ao0(m); try { const rows = V6.rows(m); if (rows.length) return [...a, [], ['IPv6 (dupla pilha)'], ['Célula', 'Descrição', 'Valor', 'Rede', '1.º utilizável (gateway)', '2.º utilizável', 'Último'], ...rows]; } catch (_) { /* sem IPv6 */ } return a; };
-  Object.assign(App.actions, { 'ip-calc': () => V6.openCalc() });
 }
 
 // V8.9: a base é lida do IndexedDB (assíncrono) antes do arranque; a primeira gravação migra o localStorage
