@@ -1,39 +1,57 @@
-/* DPDORE — funcionamento sem internet (rede primeiro, com a cópia guardada como alternativa). */
-const CACHE = "dpdore-v904-c5a9e612";
-const FILES = [
-  "./",
-  "./index.html",
-  "./styles.css?v=c5a9e612",
-  "./chart.umd.min.js",
-  "./xlsx.full.min.js",
-  "./jszip.min.js",
-  "./pptxgen.min.js",
-  "./data.js?v=c5a9e612",
-  "./app.js?v=c5a9e612",
-  "./pwa.js?v=c5a9e612",
-  "./manifest.webmanifest",
-  "./icon-192.png",
-  "./icon-512.png"
+/* =====================================================================
+   DPDORE — Service worker (aplicação instalável e utilizável sem rede)
+   - Pré-carrega os ficheiros da aplicação na instalação.
+   - Ficheiros do próprio site: «stale-while-revalidate» (abre logo da cache
+     e actualiza em segundo plano).
+   - Tipos de letra externos (Google Fonts): guardados à medida que são usados.
+   - Os dados dos utilizadores NÃO passam por aqui: ficam no navegador
+     (IndexedDB / localStorage) e nas cópias de segurança.
+   Para publicar uma nova versão, altere VERSION.
+   ===================================================================== */
+'use strict';
+
+const VERSION = 'dpdore-v10.1.0';
+const CACHE = `${VERSION}-app`;
+const FONTS = `${VERSION}-fonts`;
+
+const CORE = [
+  './', 'index.html', 'manifest.webmanifest',
+  'css/styles.css',
+  'js/vendor/chart.min.js', 'js/vendor/xlsx.full.min.js', 'js/vendor/jszip.min.js', 'js/vendor/pptxgen.min.js',
+  'js/data/seed.js', 'js/app.js', 'js/modules/implementacao.js', 'js/pwa.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'
 ];
-const ESPERA_REDE = 3500;
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(FILES.map((f) => fetch(f, { cache: "reload" }).then((r) => (r.ok ? c.put(f, r) : null)).catch(() => null)))).then(() => self.skipWaiting()));
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
-self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("dpdore-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('dpdore-') && ![CACHE, FONTS].includes(k)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
-self.addEventListener("fetch", (e) => {
-  const req = e.request;
-  const url = new URL(req.url);
-  const pasta = new URL("./", self.location.href).pathname;
-  /* Só trata pedidos desta origem E da pasta do DPDORE: nunca interfere com outras apps no mesmo domínio. */
-  if (req.method !== "GET" || url.origin !== self.location.origin || !url.pathname.startsWith(pasta)) return;
-  const chave = req.mode === "navigate" ? "./index.html" : req;
-  e.respondWith(new Promise((resolve) => {
-    let feito = false; const fim = (r) => { if (!feito && r) { feito = true; resolve(r); } };
-    const guardada = () => caches.match(chave, { ignoreSearch: req.mode === "navigate" });
-    const t = setTimeout(() => guardada().then(fim), ESPERA_REDE);
-    fetch(req).then((res) => { clearTimeout(t); if (res.ok && res.type === "basic") { const c = res.clone(); caches.open(CACHE).then((x) => x.put(chave, c)).catch(() => {}); } fim(res); })
-      .catch(() => { clearTimeout(t); guardada().then((r) => fim(r || Response.error())); });
-  }));
+
+/** Responde com a cache e actualiza-a em segundo plano. */
+const staleWhileRevalidate = async (request, cacheName) => {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request, { ignoreSearch: true });
+  const network = fetch(request).then((res) => {
+    if (res && (res.ok || res.type === 'opaque')) cache.put(request, res.clone());
+    return res;
+  }).catch(() => null);
+  return cached || (await network) || (request.mode === 'navigate' ? cache.match('index.html') : Response.error());
+};
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin) {
+    event.respondWith(staleWhileRevalidate(request, CACHE));
+  } else if (/(^|\.)fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+    event.respondWith(staleWhileRevalidate(request, FONTS));
+  }
 });
